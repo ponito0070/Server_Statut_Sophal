@@ -1,0 +1,8 @@
+name = "sophal-monitor"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "SERVICES_KV"
+id = "984aa518b435493ebd6a6826c19a2977"
+preview_id = "984aa518b435493ebd6a6826c19a2977"

@@ -8,27 +8,31 @@ export const onRequestOptions = async () =>
   });
 
 export const onRequestPost = async (context) => {
-  const { SERVICES_KV } = context.env;
+  try {
+    const kv = context.env?.SERVICES_KV;
+    if (!kv) return json({ error: "KV non configuré (SERVICES_KV)" }, 500);
 
-  let data;
-  try { data = await context.request.json(); }
-  catch { return json({ error: "JSON invalide" }, 400); }
+    let data;
+    try { data = await context.request.json(); }
+    catch { return json({ error: "JSON invalide" }, 400); }
 
-  const { service, url = "", from, status = "online", time } = data || {};
-  if (!service || !from) return json({ error: "Paramètres manquants" }, 400);
+    const service = (data.service || "").trim();
+    const from    = (data.from || "").trim();
+    const url     = (data.url || "").trim();
+    const status  = (data.status || "online").trim().toLowerCase();
+    const time    = data.time || new Date().toISOString();
 
-  const entry = {
-    service,
-    url,
-    from,
-    status,
-    time: time || new Date().toISOString()
-  };
+    if (!service || !from) return json({ error: "Paramètres manquants (service, from)" }, 400);
 
-  const key = `${from}::${service}`;
-  await SERVICES_KV.put(key, JSON.stringify(entry));
+    const entry = { service, url, from, status, time };
 
-  return json({ ok: true }, 200);
+    await kv.put(`${from}::${service}`, JSON.stringify(entry)); // <-- pas de TTL
+
+    return json({ ok: true }, 200);
+  } catch (err) {
+    console.error("Unhandled error in /api/agent/report:", err);
+    return json({ error: "Erreur interne (1101)" }, 500);
+  }
 };
 
 function json(obj, status = 200) {

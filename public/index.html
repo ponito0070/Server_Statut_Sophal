@@ -91,8 +91,14 @@ function formatDate(d){
   catch { return d; }
 }
 
-function createCard(s){
-  const cls=s.status.toLowerCase();
+function createCard(s) {
+  const cls = (s.status || "").toLowerCase();
+  // Détermine le texte du badge selon le statut
+  const badgeText =
+    cls === "slow" ? "ERREUR" :
+    cls === "offline" ? "OFFLINE" :
+    "ONLINE";
+
   return `
     <div class="service-card ${cls}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">
@@ -100,14 +106,15 @@ function createCard(s){
           <div style="font-weight:600;color:#1a202c;">${s.service}</div>
           <div style="font-size:12px;color:#718096;">${s.from}</div>
         </div>
-        <span class="status-badge ${cls}">${s.status}</span>
+        <span class="status-badge ${cls}">${badgeText}</span>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e5e7eb;padding-top:12px;">
         <span style="font-size:13px;color:#9ca3af;">${formatDate(s.time)}</span>
-        <a href="${s.url}" target="_blank" style="font-size:13px;color:#667eea;text-decoration:none;">Accéder →</a>
+        <a href="${s.url || '#'}" target="_blank" style="font-size:13px;color:#667eea;text-decoration:none;">Accéder →</a>
       </div>
     </div>`;
 }
+
 
 function renderServices(){
   const internes=serviceData.filter(s=>s.from==="Interne");

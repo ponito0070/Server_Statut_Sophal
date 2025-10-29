@@ -1,41 +1,3 @@
-// monitor_server.js
-import express from "express";
-
-const app = express();
-app.use(express.json());
-
-// 🔧 Stockage en mémoire (Railway ne garde pas les fichiers entre redéploiements)
-let serviceData = [];
-
-// 📡 Endpoint pour les agents PowerShell internes ou externes (inchangé)
-app.post("/api/agent/report", (req, res) => {
-  const { service, url, from, status, time } = req.body;
-
-  if (!service || !from) {
-    return res.status(400).send({ error: "Paramètres manquants" });
-  }
-
-  // Recherche d'une entrée existante
-  const idx = serviceData.findIndex((x) => x.service === service && x.from === from);
-  const entry = {
-    service,
-    url: url || "",
-    from,
-    status: status || "online",
-    time: time || new Date().toISOString(),
-  };
-
-  if (idx >= 0) serviceData[idx] = entry; // mise à jour
-  else serviceData.push(entry); // ajout
-
-  console.log(`[${new Date().toISOString()}] Update from ${from} → ${service}: ${status}`);
-
-  res.send({ ok: true });
-});
-
-// 🌐 Page web de visualisation (sans injection serveur, le client fera fetch('/status'))
-app.get("/", (_req, res) => {
-  const html = `
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -44,294 +6,146 @@ app.get("/", (_req, res) => {
 <title>SOPHAL SPA Server Statut</title>
 
 <style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-
+  * { margin:0; padding:0; box-sizing:border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    min-height: 100vh; padding: 20px;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+    background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);
+    min-height:100vh; padding:20px;
   }
-
-  .container { max-width: 1200px; margin: 0 auto; }
-
-  /* Header (plus compact) */
-  .header {
-    background: white; border-radius: 16px; padding: 20px; margin-bottom: 20px;
-    box-shadow: 0 10px 40px rgba(0,0,0,0.1);
-  }
-  .header-content { text-align: center; }
-  .logo { font-size: 32px; margin-bottom: 8px; }
-  .header h1 { font-size: 24px; font-weight: 700; color: #1a202c; margin-bottom: 6px; }
-  .header p { font-size: 14px; color: #718096; }
-
-  /* Overall Status Banner (compact) */
-  .status-banner {
-    background: white; border-radius: 16px; padding: 16px 24px; margin-bottom: 20px;
-    box-shadow: 0 10px 40px rgba(0,0,0,0.1);
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-  }
-  .status-indicator { display: flex; align-items: center; gap: 10px; }
-  .status-dot { width: 14px; height: 14px; border-radius: 50%; animation: pulse 2s infinite; }
-  .status-dot.operational { background: #10b981; box-shadow: 0 0 0 0 rgba(16,185,129,0.7); }
-  .status-dot.degraded    { background: #f59e0b; box-shadow: 0 0 0 0 rgba(245,158,11,0.7); }
-  .status-dot.down        { background: #ef4444; box-shadow: 0 0 0 0 rgba(239,68,68,0.7); }
+  .container { max-width:1200px; margin:0 auto; }
+  .header { background:white; border-radius:16px; padding:40px; margin-bottom:24px;
+    box-shadow:0 10px 40px rgba(0,0,0,0.1); text-align:center; }
+  .logo { font-size:48px; margin-bottom:12px; }
+  h1 { font-size:32px; font-weight:700; color:#1a202c; margin-bottom:8px; }
+  p { font-size:16px; color:#718096; }
+  .status-banner { background:white; border-radius:16px; padding:24px 40px; margin-bottom:24px;
+    box-shadow:0 10px 40px rgba(0,0,0,0.1); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
+  .status-dot { width:16px; height:16px; border-radius:50%; animation:pulse 2s infinite; }
+  .status-dot.operational { background:#10b981; box-shadow:0 0 0 0 rgba(16,185,129,0.7); }
+  .status-dot.degraded { background:#f59e0b; box-shadow:0 0 0 0 rgba(245,158,11,0.7); }
+  .status-dot.down { background:#ef4444; box-shadow:0 0 0 0 rgba(239,68,68,0.7); }
   @keyframes pulse { 0%{box-shadow:0 0 0 0 currentColor;} 70%{box-shadow:0 0 0 8px transparent;} 100%{box-shadow:0 0 0 0 transparent;} }
-  .status-text { font-size: 16px; font-weight: 600; color: #1a202c; }
-  .last-update { font-size: 13px; color: #718096; }
-
-  /* Services Grid */
-  .services-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-bottom: 24px; }
-  .service-card {
-    background: white; border-radius: 12px; padding: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.08);
-    transition: all 0.3s ease; border-left: 4px solid transparent;
-  }
-  .service-card:hover { transform: translateY(-4px); box-shadow: 0 12px 28px rgba(0,0,0,0.12); }
-  .service-card.online  { border-left-color: #10b981; }
-  .service-card.offline { border-left-color: #ef4444; }
-  .service-card.slow    { border-left-color: #f59e0b; }
-
-  .service-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
-  .service-name { font-size: 18px; font-weight: 600; color: #1a202c; margin-bottom: 4px; }
-  .service-type { font-size: 12px; color: #718096; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 500; }
-
-  .status-badge { padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-  .status-badge.online  { background: #d1fae5; color: #065f46; }
-  .status-badge.offline { background: #fee2e2; color: #991b1b; }
-  .status-badge.slow    { background: #fef3c7; color: #92400e; }
-
-  .service-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 16px; border-top: 1px solid #e5e7eb; }
-  .service-time { font-size: 13px; color: #9ca3af; }
-  .service-link { display: inline-flex; align-items: center; gap: 6px; color: #667eea; text-decoration: none; font-size: 13px; font-weight: 500; transition: color 0.2s; }
-  .service-link:hover { color: #5a67d8; }
-
-  /* Section Headers */
-  .section { margin-bottom: 32px; }
-  .section-title { font-size: 20px; font-weight: 700; color: white; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
-  .section-icon { font-size: 24px; }
-
-  /* Footer */
-  .footer { background: rgba(255,255,255,0.1); backdrop-filter: blur(10px); border-radius: 12px; padding: 20px; text-align: center; color: white; font-size: 14px; }
-  .footer-content { display: flex; justify-content: center; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .refresh-indicator { display: inline-flex; align-items: center; gap: 8px; }
-  .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  /* Empty State */
-  .empty-state { background: white; border-radius: 12px; padding: 60px 40px; text-align: center; color: #718096; }
-  .empty-state-icon { font-size: 64px; margin-bottom: 16px; opacity: 0.5; }
-  .empty-state-text { font-size: 18px; font-weight: 500; }
-
-  /* Responsive */
-  @media (max-width: 768px) {
-    .header { padding: 16px; }
-    .header h1 { font-size: 20px; }
-    .logo { font-size: 28px; }
-    .status-banner { padding: 14px 18px; }
-    .services-grid { grid-template-columns: 1fr; }
-  }
+  .services-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px; margin-bottom:24px; }
+  .service-card { background:white; border-radius:12px; padding:24px; box-shadow:0 4px 20px rgba(0,0,0,0.08);
+    transition:all 0.3s ease; border-left:4px solid transparent; }
+  .service-card.online{border-left-color:#10b981;} .service-card.offline{border-left-color:#ef4444;} .service-card.slow{border-left-color:#f59e0b;}
+  .status-badge{padding:6px 12px;border-radius:20px;font-size:12px;font-weight:600;text-transform:uppercase;}
+  .status-badge.online{background:#d1fae5;color:#065f46;} .status-badge.offline{background:#fee2e2;color:#991b1b;} .status-badge.slow{background:#fef3c7;color:#92400e;}
+  .footer{background:rgba(255,255,255,0.1);backdrop-filter:blur(10px);border-radius:12px;padding:20px;text-align:center;color:white;font-size:14px;}
+  .refresh-indicator{display:inline-flex;align-items:center;gap:8px;}
+  .spinner{width:14px;height:14px;border:2px solid rgba(255,255,255,0.3);border-top-color:white;border-radius:50%;animation:spin 1s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
 </style>
 </head>
 
 <body>
-  <div class="container">
-    
-    <!-- Header -->
-    <div class="header">
-      <div class="header-content">
-        <div class="logo">📡</div>
-        <h1>SOPHAL SPA Server Statut</h1>
-        <p>Surveillance en temps réel de nos services</p>
-      </div>
-    </div>
-
-    <!-- Overall Status Banner -->
-    <div class="status-banner">
-      <div class="status-indicator">
-        <div class="status-dot operational" id="globalStatus"></div>
-        <span class="status-text" id="globalStatusText">Tous les systèmes sont opérationnels</span>
-      </div>
-      <div class="last-update">
-        Dernière mise à jour : <span id="lastUpdateTime">—</span>
-      </div>
-    </div>
-
-    <!-- Internal Services -->
-    <div class="section">
-      <h2 class="section-title">
-        <span class="section-icon">🔒</span>
-        Services Internes
-      </h2>
-      <div class="services-grid" id="internalServices">
-        <div class="empty-state">
-          <div class="empty-state-icon">📊</div>
-          <p class="empty-state-text">Aucun service interne en surveillance</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- External Services -->
-    <div class="section">
-      <h2 class="section-title">
-        <span class="section-icon">🌍</span>
-        Services Externes
-      </h2>
-      <div class="services-grid" id="externalServices">
-        <div class="empty-state">
-          <div class="empty-state-icon">🌐</div>
-          <p class="empty-state-text">Aucun service externe en surveillance</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Footer -->
-    <div class="footer">
-      <div class="footer-content">
-        <div class="refresh-indicator">
-          <div class="spinner"></div>
-          <span>Actualisation automatique dans <span id="countdown">60</span>s</span>
-        </div>
-        <span>•</span>
-        <span>Propulsé par <strong>Ponito™</strong></span>
-      </div>
-    </div>
-
+<div class="container">
+  <div class="header">
+    <div class="logo">📡</div>
+    <h1>SOPHAL SPA Server Statut</h1>
+    <p>Surveillance en temps réel de nos services</p>
   </div>
+
+  <div class="status-banner">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div class="status-dot operational" id="globalStatus"></div>
+      <span id="globalStatusText">Tous les systèmes sont opérationnels</span>
+    </div>
+    <div style="font-size:14px;color:#718096;">Dernière mise à jour : <span id="lastUpdateTime">—</span></div>
+  </div>
+
+  <h2 style="color:white;">🔒 Services Internes</h2>
+  <div class="services-grid" id="internalServices">
+    <div style="background:white;border-radius:12px;padding:40px;text-align:center;color:#718096;">📊 Aucun service interne en surveillance</div>
+  </div>
+
+  <h2 style="color:white;">🌍 Services Externes</h2>
+  <div class="services-grid" id="externalServices">
+    <div style="background:white;border-radius:12px;padding:40px;text-align:center;color:#718096;">🌐 Aucun service externe en surveillance</div>
+  </div>
+
+  <div class="footer">
+    <div class="refresh-indicator">
+      <div class="spinner"></div>
+      <span>Actualisation automatique dans <span id="countdown">60</span>s</span>
+    </div>
+    <span> • Propulsé par <strong>Ponito™</strong></span>
+  </div>
+</div>
 
 <script>
 let serviceData = [];
-
-function formatDate(dateString) {
-  try {
-    const date = new Date(dateString);
-    return date.toLocaleString("fr-FR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit"
-    });
-  } catch {
-    return dateString || "—";
-  }
-}
-
-function createServiceCard(service) {
-  const statusClass = (service.status || "").toLowerCase();
-  return \`
-    <div class="service-card \${statusClass}">
-      <div class="service-header">
-        <div>
-          <div class="service-name">\${service.service}</div>
-          <div class="service-type">\${service.from}</div>
-        </div>
-        <span class="status-badge \${statusClass}">\${service.status}</span>
-      </div>
-      <div class="service-footer">
-        <span class="service-time">\${formatDate(service.time)}</span>
-        <a href="\${service.url || '#'}" target="_blank" class="service-link">Accéder →</a>
-      </div>
-    </div>
-  \`;
-}
-
-function updateGlobalStatus() {
-  const hasOffline = serviceData.some(s => (s.status || '').toLowerCase() === 'offline');
-  const hasSlow    = serviceData.some(s => (s.status || '').toLowerCase() === 'slow');
-
-  const statusDot  = document.getElementById('globalStatus');
-  const statusText = document.getElementById('globalStatusText');
-
-  if (hasOffline) {
-    statusDot.className = 'status-dot down';
-    statusText.textContent = 'Certains services sont indisponibles';
-  } else if (hasSlow) {
-    statusDot.className = 'status-dot degraded';
-    statusText.textContent = 'Performances dégradées détectées';
-  } else {
-    statusDot.className = 'status-dot operational';
-    statusText.textContent = 'Tous les systèmes sont opérationnels';
-  }
-
-  // Dernière mise à jour
-  if (serviceData.length > 0) {
-    const mostRecent = serviceData.reduce((a, b) => new Date(a.time) > new Date(b.time) ? a : b);
-    document.getElementById('lastUpdateTime').textContent = formatDate(mostRecent.time);
-  } else {
-    document.getElementById('lastUpdateTime').textContent = '—';
-  }
-}
-
-function renderServices() {
-  const internalServices = serviceData.filter(s => s.from === 'Interne');
-  const externalServices = serviceData.filter(s => s.from === 'Externe');
-
-  const internalContainer = document.getElementById('internalServices');
-  const externalContainer = document.getElementById('externalServices');
-
-  internalContainer.innerHTML = internalServices.length
-    ? internalServices.map(createServiceCard).join('')
-    : \`
-      <div class="empty-state">
-        <div class="empty-state-icon">📊</div>
-        <p class="empty-state-text">Aucun service interne en surveillance</p>
-      </div>
-    \`;
-
-  externalContainer.innerHTML = externalServices.length
-    ? externalServices.map(createServiceCard).join('')
-    : \`
-      <div class="empty-state">
-        <div class="empty-state-icon">🌐</div>
-        <p class="empty-state-text">Aucun service externe en surveillance</p>
-      </div>
-    \`;
-
-  updateGlobalStatus();
-}
 
 async function loadStatus() {
   try {
     const res = await fetch('/status', { cache: 'no-store' });
     serviceData = await res.json();
-  } catch (e) {
-    console.error('Erreur fetch /status:', e);
+  } catch {
     serviceData = [];
   }
   renderServices();
 }
 
-// Compte à rebours + refresh toutes les 60s
-let countdown = 60;
-const countdownEl = document.getElementById('countdown');
-setInterval(() => {
-  countdown--;
-  if (countdown <= 0) {
-    countdown = 60;
-    loadStatus();
+function formatDate(d){
+  try { return new Date(d).toLocaleString("fr-FR"); }
+  catch { return d; }
+}
+
+function createCard(s){
+  const cls=s.status.toLowerCase();
+  return `
+    <div class="service-card ${cls}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">
+        <div>
+          <div style="font-weight:600;color:#1a202c;">${s.service}</div>
+          <div style="font-size:12px;color:#718096;">${s.from}</div>
+        </div>
+        <span class="status-badge ${cls}">${s.status}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e5e7eb;padding-top:12px;">
+        <span style="font-size:13px;color:#9ca3af;">${formatDate(s.time)}</span>
+        <a href="${s.url}" target="_blank" style="font-size:13px;color:#667eea;text-decoration:none;">Accéder →</a>
+      </div>
+    </div>`;
+}
+
+function renderServices(){
+  const internes=serviceData.filter(s=>s.from==="Interne");
+  const externes=serviceData.filter(s=>s.from==="Externe");
+  document.getElementById('internalServices').innerHTML = internes.length ? internes.map(createCard).join('') :
+    '<div style="background:white;border-radius:12px;padding:40px;text-align:center;color:#718096;">📊 Aucun service interne en surveillance</div>';
+  document.getElementById('externalServices').innerHTML = externes.length ? externes.map(createCard).join('') :
+    '<div style="background:white;border-radius:12px;padding:40px;text-align:center;color:#718096;">🌐 Aucun service externe en surveillance</div>';
+
+  updateGlobalStatus();
+}
+
+function updateGlobalStatus(){
+  const hasDown=serviceData.some(s=>s.status.toLowerCase()==="offline");
+  const hasSlow=serviceData.some(s=>s.status.toLowerCase()==="slow");
+  const dot=document.getElementById('globalStatus');
+  const txt=document.getElementById('globalStatusText');
+
+  if(hasDown){dot.className="status-dot down";txt.textContent="Certains services sont indisponibles";}
+  else if(hasSlow){dot.className="status-dot degraded";txt.textContent="Performances dégradées détectées";}
+  else{dot.className="status-dot operational";txt.textContent="Tous les systèmes sont opérationnels";}
+
+  if(serviceData.length){
+    const last=serviceData.reduce((a,b)=>new Date(a.time)>new Date(b.time)?a:b);
+    document.getElementById('lastUpdateTime').textContent=formatDate(last.time);
   }
-  countdownEl.textContent = countdown;
-}, 1000);
+}
 
-// Initial render
-window.onload = () => {
-  loadStatus();
-};
+// Compteur de rafraîchissement
+let countdown=60;
+setInterval(()=>{
+  countdown--;
+  if(countdown<=0){countdown=60;loadStatus();}
+  document.getElementById('countdown').textContent=countdown;
+},1000);
+
+// Lancement initial
+window.onload=loadStatus;
 </script>
-
 </body>
-</html>`;
-  res.setHeader("content-type", "text/html; charset=utf-8");
-  res.send(html);
-});
-
-// ✅ Endpoint API JSON simple (inchangé)
-app.get("/status", (_req, res) => {
-  res.json(serviceData);
-});
-
-// 🚀 Port dynamique
-const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => {
-  console.log(`✅ Monitoring SOPHAL en ligne sur le port ${PORT}`);
-});
+</html>
